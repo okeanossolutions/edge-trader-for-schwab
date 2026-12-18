@@ -408,6 +408,17 @@ def test_risk_sizing_buys_as_many_spreads_as_the_risk_covers():
     assert "at most 20" in plan(qty=21)["errors"][0]
 
 
+def test_risk_percent_sizing_uses_account_value(desk, monkeypatch):
+    # The SpreadDesk wrapper turns risk_pct into the dollar risk make_plan sizes from. 1% of a
+    # $100k account is $1,000, which covers two $380 spreads (same as risk=$1,000 above).
+    base = {"underlying": "NFLX", "kind": "CREDIT", "near": HI_P, "far": LO_P, "entry": "mid"}
+    monkeypatch.setattr(desk.t, "account_value", lambda: 100000.0)
+    p = desk.plan({**base, "size_mode": "risk", "risk_pct": 1.0})
+    assert p["ok"] and p["qty"] == 2 and p["max_loss_each"] == "380.00"
+    monkeypatch.setattr(desk.t, "account_value", lambda: None)
+    assert any("account value" in e for e in desk.plan({**base, "size_mode": "risk", "risk_pct": 1.0})["errors"])
+
+
 def test_the_entry_order_carries_the_displayed_quantity(desk):
     r = send(desk, expected_qty=3, expected_max_loss="1140.00")
     assert r["ok"]

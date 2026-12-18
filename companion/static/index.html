@@ -1677,8 +1677,8 @@ function renderTicket() {
         <div class="pr"><span class="mut">Target 2 · ${tR(p.target, p.target_r)} · ${qty(p.qty2)}</span><span class="num pos">${esc(p.target)}</span></div>`
       : !p.has_target ? `<div class="pr"><span class="mut">No target: add one later in Manage</span><span class="num">none</span></div>`
       : `<div class="pr"><span class="mut">Target${p.target_r != null ? " · " + tR(p.target, p.target_r) : ""} · ${qty(p.qty)}</span><span class="num pos">${esc(p.target)}</span></div>`}
-      ${p.per_share ? `<div class="pr tot"><span>Risk${p.market ? " (estimate)" : ""} · ${o ? `${px(p.per_share)}/ct × ${p.multiplier} · ${p.side === "LONG" ? "cost" : "credit"}` : `${px(p.per_share)}/sh · notional`} ${money(p.notional, false)}</span><span class="num">${acctPct(p.planned_risk, false)}</span></div>`
-      : `<div class="pr tot"><span>Risk · ${p.has_stop ? "set by the trail (no stop price)" : "undefined (no stop)"} · ${o ? (p.side === "LONG" ? "cost" : "credit") : "notional"} ${money(p.notional, false)}</span><span class="num ${p.has_stop ? "" : "neg"}">${p.has_stop ? "trail" : "—"}</span></div>`}
+      ${p.per_share ? `<div class="pr tot"><span>Risk${p.market ? " (estimate)" : ""} · ${o ? `${px(p.per_share)}/ct × ${p.multiplier} · ${p.side === "LONG" ? "cost" : "credit"}` : `${px(p.per_share)}/sh · notional`} ${acctPct(p.notional, false)}</span><span class="num">${acctPct(p.planned_risk, false)}</span></div>`
+      : `<div class="pr tot"><span>Risk · ${p.has_stop ? "set by the trail (no stop price)" : "undefined (no stop)"} · ${o ? (p.side === "LONG" ? "cost" : "credit") : "notional"} ${acctPct(p.notional, false)}</span><span class="num ${p.has_stop ? "" : "neg"}">${p.has_stop ? "trail" : "—"}</span></div>`}
       ${(p.warnings || []).map(w => `<div class="pr ${w.startsWith("NO STOP") || w.startsWith("A short option with no stop") ? "neg" : "amb"}" style="font-size:12px${w.startsWith("NO STOP") ? ";font-weight:700" : ""}">${esc(w)}</div>`).join("")}`;
     if (LAST_Q) showName(LAST_Q);
   }

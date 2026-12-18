@@ -72,6 +72,8 @@ def test_risk_percent_sizes_from_account_value(trader):
     assert float(p.per_share * p.qty) == pytest.approx(500, abs=3)
     # Twice the percent, twice the size.
     assert trader.make_plan(req(risk_pct=1.0), q={"bid": 338.70, "ask": 338.77}).qty == 340
+    # Two-decimal percents work: 0.25% of $100k = $250 of risk at $2.94/share = 85 shares.
+    assert trader.make_plan(req(risk_pct=0.25), q={"bid": 338.70, "ask": 338.77}).qty == 85
 
 
 def test_risk_percent_needs_an_account_value(trader, monkeypatch):

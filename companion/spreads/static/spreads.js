@@ -100,11 +100,11 @@
     </div>
     <div class="fld" id="sp-lmtfld" style="display:none"><span class="lbl">Limit (net per spread)</span><input class="in" id="sp-lmt" inputmode="decimal" autocomplete="off" placeholder="net price"></div>
     <div class="row2">
-      <div class="fld"><span class="lbl">Size by</span><div class="seg full" id="sp-size"><button type="button" data-v="qty" class="on">Quantity</button><button type="button" data-v="risk">Risk $</button></div></div>
+      <div class="fld"><span class="lbl">Size by</span><div class="seg full" id="sp-size"><button type="button" data-v="qty" class="on">Quantity</button><button type="button" data-v="risk">Risk %</button></div></div>
       <div class="fld" id="sp-qtyfld"><span class="lbl">Spreads</span><input class="in" id="sp-qty" inputmode="numeric" autocomplete="off" value="1"></div>
     </div>
-    <div class="fld" id="sp-riskfld" style="display:none"><span class="lbl">Risk $ (the max loss of all the spreads together)</span>
-      <div class="chips"><span class="chips" id="sp-risk" style="flex:1"></span><input class="in" id="sp-riskc" inputmode="decimal" placeholder="other $" style="width:90px"></div></div>
+    <div class="fld" id="sp-riskfld" style="display:none"><span class="lbl">Risk % (of account; sizes to the max loss of all the spreads)</span>
+      <div class="chips"><span class="chips" id="sp-risk" style="flex:1"></span><input class="in" id="sp-riskc" inputmode="decimal" placeholder="other %" style="width:90px"></div></div>
     <div class="planbox" id="sp-why" style="display:none"></div>
     <div class="planbox" id="sp-calc"><span class="mut">Pick the underlying, expiry and strikes.</span></div>
     <div class="sp-act"><button type="button" class="btn spx" id="sp-prev">Check with Schwab</button><button id="sp-go" class="btn buy spx" type="button" disabled>Send spread</button></div>
@@ -250,13 +250,13 @@
   });
   $("sp-lmt").addEventListener("input", () => edited());
   function riskChoices() {
-    return (typeof RISK_CHOICES !== "undefined" && RISK_CHOICES) || lastState?.trading?.risk_choices || [250, 375, 500, 750];
+    return (typeof RISK_CHOICES !== "undefined" && RISK_CHOICES) || lastState?.trading?.risk_choices || [0.25, 0.5, 0.75, 1];
   }
   function renderSize() {
     seg("sp-size", S.size);
     $("sp-qtyfld").style.display = S.size === "qty" ? "" : "none";
     $("sp-riskfld").style.display = S.size === "risk" ? "" : "none";
-    $("sp-risk").innerHTML = riskChoices().map(v => `<button type="button" class="btn${S.risk === v && !$("sp-riskc").value.trim() ? " on" : ""}" data-v="${v}">$${v}</button>`).join("");
+    $("sp-risk").innerHTML = riskChoices().map(v => `<button type="button" class="btn${S.risk === v && !$("sp-riskc").value.trim() ? " on" : ""}" data-v="${v}">${v}%</button>`).join("");
   }
   $("sp-size").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; S.size = b.dataset.v; renderSize(); edited(); });
   $("sp-risk").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; S.risk = Number(b.dataset.v); $("sp-riskc").value = ""; renderSize(); edited(); });
@@ -268,9 +268,9 @@
     return {underlying: S.und, kind: S.kind, near: S.near ? S.near.symbol : "", far: S.far ? S.far.symbol : "",
             entry: S.entry, limit_price: S.entry === "limit" ? $("sp-lmt").value.trim() || null : null,
             size_mode: S.size, qty: S.size === "qty" ? $("sp-qty").value.trim() : null,
-            risk: S.size === "risk" ? (parseFloat($("sp-riskc").value) || S.risk) : null};
+            risk_pct: S.size === "risk" ? (parseFloat($("sp-riskc").value) || S.risk) : null};
   }
-  const keyOf = q => [q.underlying, q.kind, q.near, q.far, q.entry, q.limit_price, q.size_mode, q.qty, q.risk].join("|");
+  const keyOf = q => [q.underlying, q.kind, q.near, q.far, q.entry, q.limit_price, q.size_mode, q.qty, q.risk_pct].join("|");
   function edited() {
     const k = keyOf(req());
     if (k !== S.intentKey) { S.intentKey = k; S.ticketId = crypto.randomUUID(); S.preview = null; $("sp-prevmsg").textContent = ""; $("sp-msg").textContent = ""; }
@@ -302,9 +302,9 @@
     const above = call ? "below" : "above", beyond = call ? "above" : "below";
     const lines = [];
     if (p.kind === "CREDIT")
-      lines.push(`<div>Collect <b>${money(Number(p.max_gain), false)}</b>, kept if ${sym} is <b>${above} ${kn}</b> on ${exp}. Max loss <b class="neg">${money(Number(p.max_loss), false)}</b> at or ${beyond} ${kf}.</div>`);
+      lines.push(`<div>Collect <b>${acctPct(Number(p.max_gain), false)}</b>, kept if ${sym} is <b>${above} ${kn}</b> on ${exp}. Max loss <b class="neg">${acctPct(Number(p.max_loss), false)}</b> at or ${beyond} ${kf}.</div>`);
     else
-      lines.push(`<div>Pay <b>${money(Number(p.max_loss), false)}</b> (the max loss). Max gain <b class="pos">${money(Number(p.max_gain), false)}</b> at or ${call ? "above" : "below"} ${kf} on ${exp}.</div>`);
+      lines.push(`<div>Pay <b>${acctPct(Number(p.max_loss), false)}</b> (the max loss). Max gain <b class="pos">${acctPct(Number(p.max_gain), false)}</b> at or ${call ? "above" : "below"} ${kf} on ${exp}.</div>`);
     const facts = [`Breakeven <b>${p.breakeven}</b>`];
     if (und) {
       const be = Number(p.breakeven), pct = (und - be) / und * 100, bull = st.bias === "BULLISH", room = bull ? pct : -pct;
@@ -329,7 +329,7 @@
       calc.innerHTML = (p.legs || []).map(l => `<div class="pr"><span>${legTxt(l, p.qty)}</span></div>`).join("")
         + (p.mid != null ? `<div class="pr"><span class="mut">Net mid / natural</span><span class="num">${p.mid} / ${p.natural}</span></div>` : "")
         + (p.ok ? `<div class="pr tot"><span>Limit (${kt})</span><span class="num">${p.limit}</span></div>
-          <div class="pr"><span>Max loss (1R)${p.qty > 1 ? ` <span class="mut">${p.qty} × ${money(Number(p.max_loss_each), false)}</span>` : ""} <span class="mut">· gain</span></span><span class="num"><span class="neg">${money(-Number(p.max_loss))}</span> <span class="mut">/</span> <span class="pos">${money(Number(p.max_gain))}</span></span></div>` : "")
+          <div class="pr"><span>Max loss (1R)${p.qty > 1 ? ` <span class="mut">${p.qty} × ${acctPct(Number(p.max_loss_each), false)}</span>` : ""} <span class="mut">· gain</span></span><span class="num"><span class="neg">${acctPct(-Number(p.max_loss))}</span> <span class="mut">/</span> <span class="pos">${acctPct(Number(p.max_gain))}</span></span></div>` : "")
         + (p.errors || []).map(e => `<div class="err">${esc(e)}</div>`).join("")
         + (p.warnings || []).map(w => `<div class="amb" style="font-size:12px">${esc(w)}</div>`).join("");
     }
@@ -340,7 +340,7 @@
     go.textContent = S.busy ? "Working..." : !T.armed ? "Entries disarmed" : spent ? "Sent"
       : ready ? `${S.kind === "CREDIT" ? "Sell" : "Buy"} ${p.qty} ${p.put_call === "CALL" ? "Call" : "Put"} ${p.kind === "CREDIT" ? "Credit" : "Debit"} Spread${p.qty === 1 ? "" : "s"}`
       : "Send spread";
-    go.title = spent ? "Sent: change the ticket for a new one" : ready ? `${p.qty} at ${p.limit} net, max loss ${money(Number(p.max_loss), false)}` : "";
+    go.title = spent ? "Sent: change the ticket for a new one" : ready ? `${p.qty} at ${p.limit} net, max loss ${acctPct(Number(p.max_loss), false)}` : "";
     $("sp-prev").disabled = !ready || S.busy || !live;
   }
   $("sp-prev").addEventListener("click", async () => {
@@ -464,10 +464,10 @@
     return `<div class="li${sp.spread_id === SPSEL ? " sel" : ""}" data-spsel="${esc(sp.spread_id)}">
       <div class="r1"><span class="sym">${esc(pt.root)}</span><span class="tag ${sp.kind.endsWith("CREDIT") ? "short" : "long"}">${esc(kindTxt(sp).toUpperCase())} ${qtyTxt(sp, st)}</span>
         ${sp.stop && ["fired", "sent"].includes(sp.stop.status) ? `<span class="tag" style="color:#fff;background:var(--red);border-color:var(--red)">STOP</span>` : ""}
-        <span class="pl ${cls(pnl)}">${pnl == null ? "-" : money(pnl)}</span></div>
+        <span class="pl ${cls(pnl)}">${pnl == null ? "-" : acctPct(pnl)}</span></div>
       <div class="r2"><span>${esc(pt.date)} ${esc(pt.strikes)} · ${t.entry != null ? Number(t.entry).toFixed(2) : "?"} / ${v == null ? "-" : v.toFixed(2)}</span>
         <span class="held">${r == null ? "" : `<span class="num ${cls(r)}">${fmtR(r)}</span>`}</span></div>
-      <div class="r3"><span class="num">Max loss ${t.max_loss != null ? money(t.max_loss, false) : "?"}${dte(sp) != null ? ` · ${dte(sp)}d` : ""}</span>
+      <div class="r3"><span class="num">Max loss ${t.max_loss != null ? acctPct(t.max_loss, false) : "?"}${dte(sp) != null ? ` · ${dte(sp)}d` : ""}</span>
         <span class="tag ${TAGS[sp.state] || ""}">${esc(sp.state.replace("_", " "))}</span></div></div>`;
   }
 
@@ -476,10 +476,10 @@
     const lo = -t.max_loss, hi = t.max_gain, at = v => Math.max(0, Math.min(100, (v - lo) / (hi - lo) * 100));
     const z = at(0);
     return `<div class="sp-bar" style="--z:${z}%">
-      ${pnl == null ? "" : `<span class="cap num ${cls(pnl)}" style="left:${at(pnl)}%">${money(pnl)} · ${fmtR(pnl / t.max_loss)}</span><span class="mk" style="left:${at(pnl)}%"></span>`}
-      <span class="end num" style="left:0">max loss ${money(lo)} · -1R</span>
+      ${pnl == null ? "" : `<span class="cap num ${cls(pnl)}" style="left:${at(pnl)}%">${acctPct(pnl)} · ${fmtR(pnl / t.max_loss)}</span><span class="mk" style="left:${at(pnl)}%"></span>`}
+      <span class="end num" style="left:0">max loss ${acctPct(lo)} · -1R</span>
       <span class="end num" style="left:${z}%;transform:translateX(-50%)">0</span>
-      <span class="end num" style="right:0">max gain ${money(hi)}</span></div>`;
+      <span class="end num" style="right:0">max gain ${acctPct(hi)}</span></div>`;
   }
 
   // Watch-only stop: the app watches the spread's net mid and says "would stop out"; it never sends.
@@ -503,7 +503,7 @@
         <button type="button" class="btn spx" data-spw="stopset" data-limit="${esc(p && p.ok ? p.limit : "")}"${can || (toggle && sp.state === "OPEN") ? "" : " disabled"}>${toggle ? (W.ssend ? "Turn Send on" : "Turn Send off") : p && p.ok ? `${s ? "Move stop to" : "Watch stop at"} ${p.limit}${s && !!s.send !== W.ssend ? (W.ssend ? " (Send on)" : " (Send off)") : ""}` : s ? "Move stop" : "Watch stop"}</button>` : ""}
         ${s ? `<button type="button" class="btn spx" data-spw="stopclear">Remove stop</button>` : ""}</div>
       <div class="why" style="margin-top:6px">${now}${sp.state !== "OPEN" ? "" : !p ? "Pricing..." : !p.ok ? `<span class="neg">${esc((p.errors || []).join("; "))}</span>`
-        : `${p.side === "buy" ? "cost to close" : "value"} reaches ${p.limit}: ${fmtR(-p.r)}, ${money(Number(p.gross))} before fees`}.
+        : `${p.side === "buy" ? "cost to close" : "value"} reaches ${p.limit}: ${fmtR(-p.r)}, ${acctPct(Number(p.gross))} before fees`}.
         ${(sp.state === "OPEN" ? W.ssend : s && s.send) ? `<b class="neg">Send when hit:</b> when it fires, the app cancels the target and any working close, then sends ONE close of everything this spread holds at natural plus 2 steps (never past the max loss). Once, never retried, only while the app runs.`
           : `Watch-only: the app does not send this stop (Schwab refuses stops on spreads); it shows and says "would stop out".`}</div></div>`;
   }
@@ -536,11 +536,11 @@
     const h = held(sp, st) || sp.qty, sym = esc(pt.root), on = `at the close on ${esc(pt.date)}`, e = Number(t.entry).toFixed(2);
     const lines = [`<div class="hd ${st0.cls}">${st0.name} · ${st0.bias} <span class="mut" style="font-weight:400">(${h} held, entry ${e} ${t.basis === "fill" ? "filled" : "limit"})</span></div>`];
     if (sp.kind.endsWith("CREDIT")) {
-      lines.push(`<div>You collected <b>${money(t.max_gain, false)}</b>. You keep it all if ${sym} is <b>${call ? "below" : "above"} ${kn}</b> ${on}.</div>`);
-      lines.push(`<div>Breakeven <b>${Number(t.breakeven).toFixed(2)}</b>. At or ${call ? "above" : "below"} ${kf} you lose the most: <b class="neg">${money(t.max_loss, false)}</b>.</div>`);
+      lines.push(`<div>You collected <b>${acctPct(t.max_gain, false)}</b>. You keep it all if ${sym} is <b>${call ? "below" : "above"} ${kn}</b> ${on}.</div>`);
+      lines.push(`<div>Breakeven <b>${Number(t.breakeven).toFixed(2)}</b>. At or ${call ? "above" : "below"} ${kf} you lose the most: <b class="neg">${acctPct(t.max_loss, false)}</b>.</div>`);
     } else {
-      lines.push(`<div>You paid <b>${money(t.max_loss, false)}</b>: the most you can lose, if ${sym} is ${call ? "below" : "above"} ${kn} ${on}.</div>`);
-      lines.push(`<div>Breakeven <b>${Number(t.breakeven).toFixed(2)}</b>. At or ${call ? "above" : "below"} ${kf} you make the most: <b class="pos">${money(t.max_gain, false)}</b>.</div>`);
+      lines.push(`<div>You paid <b>${acctPct(t.max_loss, false)}</b>: the most you can lose, if ${sym} is ${call ? "below" : "above"} ${kn} ${on}.</div>`);
+      lines.push(`<div>Breakeven <b>${Number(t.breakeven).toFixed(2)}</b>. At or ${call ? "above" : "below"} ${kf} you make the most: <b class="pos">${acctPct(t.max_gain, false)}</b>.</div>`);
     }
     lines.push(`<div class="mut">Between ${kf} and ${kn} it is worth part of the width. Closing early sells it at what the market pays now (see Close).</div>`);
     return lines.join("");
@@ -593,7 +593,7 @@
         ${tw ? `<button type="button" class="btn danger spx" data-spw="canceltarget"${live && !BUSY.has(sp.spread_id) ? "" : " disabled"}>Cancel target</button>` : ""}</div>
       <div class="why" style="margin-top:6px">${tw ? `<b>Target working</b> at ${Number(tw.price).toFixed(2)} GTC${tw.filled ? `, ${tw.filled} of ${tw.quantity} filled` : ""}. ` : ""}${
         !p ? "Pricing..." : !p.ok ? `<span class="neg">${esc((p.errors || []).join("; "))}</span>`
-        : `${p.side === "buy" ? "buy back" : "sell"} at ${p.limit}: ${p.pct != null ? Math.round(p.pct * 100) + "% of the max gain" : ""}${p.r != null ? ", " + fmtR(p.r) : ""}${b ? ` · <b class="${cls(b.net)}">banks ${money(b.net)}</b> after fees` : ""} · entry ${p.entry} (${p.basis})${(p.warnings || []).map(w => ` · <span class="amb">${esc(w)}</span>`).join("")}`}</div></div>`;
+        : `${p.side === "buy" ? "buy back" : "sell"} at ${p.limit}: ${p.pct != null ? Math.round(p.pct * 100) + "% of the max gain" : ""}${p.r != null ? ", " + fmtR(p.r) : ""}${b ? ` · <b class="${cls(b.net)}">banks ${acctPct(b.net)}</b> after fees` : ""} · entry ${p.entry} (${p.basis})${(p.warnings || []).map(w => ` · <span class="amb">${esc(w)}</span>`).join("")}`}</div></div>`;
   }
 
   // How many the Close sends: the box, empty meaning all; null when the box holds nothing valid.
@@ -640,7 +640,7 @@
         <button type="button" class="btn danger-solid spx" data-spw="close" data-limit="${esc(priced ? p.limit : "")}" data-qty="${sp.state === "OPEN" && q != null ? q : ""}"${priced && live && open && !BUSY.has(sp.spread_id) && !samePx && (sp.state !== "OPEN" || q != null) ? "" : " disabled"}${samePx ? ' title="The close is already working at this price"' : ""}>${BUSY.has(sp.spread_id) ? "Working..." : label}</button></div>
       <div class="why" style="margin-top:6px">${!p ? "Quoting..." : !p.ok ? `<span class="neg">${esc((p.errors || []).join("; "))}</span>`
         : sp.state === "OPEN" && q == null ? `<span class="neg">Close 1 to ${all} spreads (empty: all).</span>`
-        : `${tgtNote(work, n, all)}${side} ${n < all ? n + " of " + all + " " : ""}at ${p.limit} · mid ${p.mid} · natural ${p.natural}${(b => b ? ` · <b class="${cls(b.net)}">banks ${money(b.net)}</b> after about ${money(b.fees, false)} round-trip fees (${money(b.gross)} before fees)` : "")(banked(sp, lastState, Number(p.limit), n))} · ${W.entry === "natural" ? "natural is priced to fill at once (not guaranteed)" : "a limit at mid or your price can wait unfilled"} · DAY limit order`}</div>
+        : `${tgtNote(work, n, all)}${side} ${n < all ? n + " of " + all + " " : ""}at ${p.limit} · mid ${p.mid} · natural ${p.natural}${(b => b ? ` · <b class="${cls(b.net)}">banks ${acctPct(b.net)}</b> after about ${acctPct(b.fees, false)} round-trip fees (${acctPct(b.gross)} before fees)` : "")(banked(sp, lastState, Number(p.limit), n))} · ${W.entry === "natural" ? "natural is priced to fill at once (not guaranteed)" : "a limit at mid or your price can wait unfilled"} · DAY limit order`}</div>
       ${sp.state === "CLOSING" ? `<div class="warnline" style="margin-top:6px">Close working${wc && wc.price != null ? ` at ${Number(wc.price).toFixed(2)}` : ""}, not filled yet.
         <button type="button" class="btn sm danger spx" data-spw="cancel"${live ? "" : " disabled"}>Cancel close</button></div>` : ""}</div>`;
   }
@@ -653,7 +653,7 @@
     const legs = sp.legs.map((l, i) => {
       const p = ps[i];
       return `<tr><td>${l.side === "LONG" ? "+" : "-"}${p ? Math.abs(p.qty) : 0}</td><td>${esc(optName(l.symbol))}</td>
-        <td>${p ? px(p.avg_price) : "-"}</td><td>${p ? px(legMark(p)) : "-"}</td><td class="${p ? cls(legPnl(p)) : ""}">${p && legPnl(p) != null ? money(legPnl(p)) : "-"}</td></tr>`;
+        <td>${p ? px(p.avg_price) : "-"}</td><td>${p ? px(legMark(p)) : "-"}</td><td class="${p ? cls(legPnl(p)) : ""}">${p && legPnl(p) != null ? acctPct(legPnl(p)) : "-"}</td></tr>`;
     }).join("");
     const resolve = CAN_RESOLVE.has(sp.state)
       ? `<button type="button" class="btn spx" data-spw="resolve">Resolve: I checked thinkorswim</button>` : "";
@@ -665,15 +665,15 @@
           <span class="tag ${sp.kind.endsWith("CREDIT") ? "short" : "long"}">${esc(kindTxt(sp).toUpperCase())} ${qtyTxt(sp, st)}</span>
           <span class="tag ${TAGS[sp.state] || ""}">${esc(sp.state.replace("_", " "))}</span></span>
           <div class="sub">companion spread · sent ${tET(sp.created)}${d != null ? ` · expires ${esc(sp.expiration)} (${d}d)` : ""} · no stop at Schwab: the most it can lose is the max loss</div></div>
-        <div class="exitbox"><div class="pl ${cls(pnl)}" title="Open P&amp;L at the legs' marks (mid), before fees">${pnl == null ? "-" : money(pnl)}</div>
-          ${bk ? `<div class="why" title="If the Close fills at its limit, after round-trip fees">if closed ${W.entry === "limit" ? "at your limit" : "at " + W.entry} ${bp.limit}: <b class="${cls(bk.net)}">${money(bk.net)}</b> net</div>` : ""}
+        <div class="exitbox"><div class="pl ${cls(pnl)}" title="Open P&amp;L at the legs' marks (mid), before fees">${pnl == null ? "-" : acctPct(pnl)}</div>
+          ${bk ? `<div class="why" title="If the Close fills at its limit, after round-trip fees">if closed ${W.entry === "limit" ? "at your limit" : "at " + W.entry} ${bp.limit}: <b class="${cls(bk.net)}">${acctPct(bk.net)}</b> net</div>` : ""}
           <div class="btns">${resolve}</div></div>
       </div>
       <div class="metrics">
         <div><div class="lbl">Entry (${t.basis}) / now</div><div class="v">${t.entry != null ? Number(t.entry).toFixed(2) : "?"} / ${v == null ? "-" : v.toFixed(2)}</div></div>
         <div><div class="lbl">Live R</div><div class="v xl ${r == null ? "mut" : cls(r)}">${r == null ? "-" : fmtR(r)}</div></div>
-        <div><div class="lbl">Max loss (1R)</div><div class="v neg">${t.max_loss != null ? money(-t.max_loss) : "?"}</div></div>
-        <div><div class="lbl">Max gain · breakeven</div><div class="v">${t.max_gain != null ? money(t.max_gain, false) : "?"} · ${t.breakeven != null ? Number(t.breakeven).toFixed(2) : "?"}</div></div>
+        <div><div class="lbl">Max loss (1R)</div><div class="v neg">${t.max_loss != null ? acctPct(-t.max_loss) : "?"}</div></div>
+        <div><div class="lbl">Max gain · breakeven</div><div class="v">${t.max_gain != null ? acctPct(t.max_gain, false) : "?"} · ${t.breakeven != null ? Number(t.breakeven).toFixed(2) : "?"}</div></div>
       </div>
       ${bar(t, pnl)}
       ${whyBox(sp, st)}
@@ -914,7 +914,7 @@
       .filter((x, i, a) => x.created && etDate(new Date(x.created)) === today && a.findIndex(y => y.spread_id === x.spread_id) === i)
       .sort((a, b) => new Date(b.created) - new Date(a.created));
     if (!all.length) return;
-    const $v = v => v == null ? `<span class="amb">unknown</span>` : `<b class="num ${cls(v)}">${money(v)}</b>`;
+    const $v = v => v == null ? `<span class="amb">unknown</span>` : `<b class="num ${cls(v)}">${acctPct(v)}</b>`;
     const h = all.map(sp => {
       const pt = parts(sp), row = closedRows.find(r => r.symbol === sp.spread_id), t = sp.ticket || {};
       const res = sp.state === "CLOSED" ? `<span class="mut">closed</span> ${$v(row ? row.net : null)}`
