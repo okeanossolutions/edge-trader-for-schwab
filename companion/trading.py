@@ -24,8 +24,8 @@ from datetime import datetime, timedelta, timezone
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
 from . import schwab
-from .bracket import (EQUITY, INSIDE_MODES, MIN_STOP_TICKS, MODE_TXT, Plan, _to_tick, bracket_order, fmt, inside_ok,
-                      inside_price, plan, put_call, tick, ticks_for)
+from .bracket import (EQUITY, INSIDE_MODES, MAX_RISK_PCT, MIN_STOP_TICKS, MODE_TXT, Plan, _to_tick, bracket_order, fmt,
+                      inside_ok, inside_price, plan, put_call, tick, ticks_for)
 from .orders import LIVE, TERMINAL, PendingOrder, pending_orders, stop_coverage, terminal_ids
 from .pnl import ET
 from .store import Store, now_iso
@@ -486,6 +486,7 @@ class Trader:
     expected_hash: str | None = None   # set by the poller: orders only ever go to the shown account
     on_request = None                  # set by the poller: counts order traffic in its limiter
     cooldown_left = None               # set by the poller: seconds left of a 429 pause
+    poller = None                      # set by the app: read the account value for percent-of-account risk
     _waited_for = 0.0                  # the 429 pause this trader already waited on
     def __init__(self, store: Store):
         self.store = store
@@ -601,13 +602,48 @@ class Trader:
             return ticks_for("OPTION", q.get("underlying") or _occ_root(symbol), q.get("is_penny"))
         return ticks_for("OPTION", _occ_root(symbol), None)
 
+    def account_value(self) -> float | None:
+        """The account's liquidation value, the base for percent-of-account risk. The same number the
+        dashboard shows, read from the poller's last snapshot (no extra Schwab call). None until a
+        balance has been read."""
+        p = self.poller
+        if p is None:
+            return None
+        try:
+            v = (p.snapshot().get("balances") or {}).get("liquidationValue")
+        except Exception:
+            v = None
+        return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 else None
+
+    def _risk_dollars(self, req: dict) -> tuple[float, str | None]:
+        """Turn a size-by-risk request's percent of account into the dollar risk bracket.plan sizes
+        from. Returns (dollars, error): 0.0 with a message when it cannot (no account value yet, or a
+        percent out of range). size_mode 'qty' never calls this."""
+        try:
+            pct = float(req.get("risk_pct"))
+        except (TypeError, ValueError):
+            return 0.0, "risk % is missing or not a number"
+        if not (0 < pct <= MAX_RISK_PCT):
+            return 0.0, f"risk must be a percent of the account above 0 and no more than {MAX_RISK_PCT:g}%"
+        av = self.account_value()
+        if av is None:
+            return 0.0, "account value is not available yet: wait for the dashboard to read your balance"
+        return av * pct / 100.0, None
+
     def make_plan(self, req: dict, fresh: bool = False, q: dict | None = None, limit_override=None) -> Plan:
         """Asset, multiplier and price grid always come from Schwab's quote, never from the page."""
         q = q or self.quote(req["symbol"], max_age=0 if fresh else 1.0)
         asset = "OPTION" if q.get("asset_type") == "OPTION" else "EQUITY"
         mult = q.get("multiplier") or (100 if asset == "OPTION" else 1)
         odd = _odd_deliverable(q, req["symbol"]) if asset == "OPTION" else None
-        p = plan(req["symbol"], req["side"], req["stop"], req["risk"], req.get("r", 2),
+        # Risk is a percent of account value; turn it into dollars before sizing. On any problem the
+        # risk is 0 (bracket.plan then refuses) and risk_err is shown instead of the "$0" message.
+        risk_err = None
+        if (req.get("size_mode") or "risk").lower() == "risk":
+            risk_dollars, risk_err = self._risk_dollars(req)
+        else:
+            risk_dollars = req.get("risk") or 0
+        p = plan(req["symbol"], req["side"], req["stop"], risk_dollars, req.get("r", 2),
                  q.get("bid"), q.get("ask"), split=req.get("split") or 0, t1_r=req.get("t1_r") or 1,
                  entry=req.get("entry") or "cross", target_price=req.get("target_price"),
                  t1_price=req.get("t1_price"), stop_type=req.get("stop_type") or "fixed",
@@ -622,6 +658,9 @@ class Trader:
         if odd:
             # Schwab's real deliverables format is unconfirmed: the reason is shown so a wrong refusal is easy to spot.
             p.errors.insert(0, f"non-standard contract ({odd}): not traded from the ticket")
+        if risk_err:
+            # Shown instead of bracket.plan's "risk must be above $0": the real reason is the percent or the balance.
+            p.errors.insert(0, risk_err)
         return p
 
     # ---- option chain picker (only on a click in the ticket's Option mode) ---------------------

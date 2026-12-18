@@ -24,7 +24,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from . import __version__
-from .bracket import price_offset
+from .bracket import MAX_RISK_PCT, price_offset
 from .poller import Poller
 from .trading import OCC_RE, Trader, quote_fields
 from .view import private_view
@@ -61,6 +61,7 @@ class DemoPoller:
 poller = DemoPoller() if DEMO else Poller()
 trader = Trader(poller.store)
 poller.trader = trader
+trader.poller = poller      # read the account value for percent-of-account risk sizing
 trader.on_request = poller.note_external_request
 trader.cooldown_left = poller.cooldown_left
 if DEMO:      # the ticket plans on invented quotes and an invented option chain; nothing reaches Schwab
@@ -222,12 +223,13 @@ async def ui_prefs_set(request: Request):
             raise HTTPException(400, "offsets must be ticket / partial / add with ask and bid in whole cents within 1.00")
         prefs["offsets"] = {row: {m: round(float(x), 2) for m, x in r.items()} for row, r in v.items()}
     if "riskChoices" in body:
+        # The four quick-risk buttons, now percents of account value, not dollars.
         try:
             vals = [round(float(v), 2) for v in body["riskChoices"]][:4]
         except (TypeError, ValueError):
-            raise HTTPException(400, "risk amounts must be numbers")
-        if len(vals) != 4 or any(not (0 < v <= 100000) for v in vals):
-            raise HTTPException(400, "four risk amounts above $0")
+            raise HTTPException(400, "risk percentages must be numbers")
+        if len(vals) != 4 or any(not (0 < v <= MAX_RISK_PCT) for v in vals):
+            raise HTTPException(400, f"four risk percentages above 0 and no more than {MAX_RISK_PCT:g}%")
         prefs["riskChoices"] = vals
     if "nostopOk" in body:
         # Cockpit: positions Simon holds without a stop on purpose ("SYM|SIDE|QTY" -> when). A new

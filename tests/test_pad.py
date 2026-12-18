@@ -9,8 +9,11 @@ from companion.pad.presets import MAX_BUTTONS, clean_layout, entry_estimate, ent
 Q = {"bid": 338.70, "ask": 338.80, "asset_type": "EQUITY", "found": True}
 
 
+# Risk is a percent of account value. The fixtures run against a $100,000 account (see _client and the
+# trader fixture), so a percent maps to a dollar risk as pct/100 * 100000 — i.e. dollars / 1000. The
+# buttons below use 0.5% (= $500) and 0.05% (= $50) so every qty here matches the old dollar sizing.
 def _entry(**kw):
-    b = {"id": "e1", "label": "Buy", "color": "green", "kind": "entry", "side": "LONG", "size_mode": "risk", "size": 500,
+    b = {"id": "e1", "label": "Buy", "color": "green", "kind": "entry", "side": "LONG", "size_mode": "risk", "size": 0.5,
          "price": "ask", "offset": 0.05, "stop_mode": "box", "stop_type": "fixed", "target_r": 2}
     b.update(kw)
     return clean_layout({"cols": 3, "buttons": [b]})["buttons"][0]
@@ -26,7 +29,7 @@ def test_starter_layout_is_valid_and_round_trips():
 def test_layout_drops_unknown_fields_and_refuses_bad_values():
     b = _entry(extra="<script>", onclick="x")
     assert "extra" not in b and "onclick" not in b
-    base = {"id": "e1", "label": "Buy", "kind": "entry", "side": "LONG", "size": 500}
+    base = {"id": "e1", "label": "Buy", "kind": "entry", "side": "LONG", "size": 0.5}
     for bad, word in (
             ({**base, "id": "E 1"}, "id"), ({**base, "label": ""}, "label"), ({**base, "label": "x" * 25}, "label"),
             ({**base, "label": "a\nb"}, "label"), ({**base, "color": "pink"}, "color"), ({**base, "kind": "script"}, "kind"),
@@ -55,8 +58,8 @@ def test_layout_drops_unknown_fields_and_refuses_bad_values():
 def test_entry_request_with_the_stop_box_matches_the_ticket_plan():
     req = entry_request(_entry(), " brvo ", "336.00", Q)
     assert req["symbol"] == "BRVO" and req["stop"] == "336.00" and req["entry"] == "ask" and req["entry_offset"] == 0.05
-    assert req["risk"] == 500 and req["size_mode"] == "risk" and req["r"] == 2 and req["targets"] == 1
-    p = plan(req["symbol"], req["side"], req["stop"], req["risk"], req["r"], Q["bid"], Q["ask"], entry=req["entry"],
+    assert req["risk_pct"] == 0.5 and req["risk"] == 0 and req["size_mode"] == "risk" and req["r"] == 2 and req["targets"] == 1
+    p = plan(req["symbol"], req["side"], req["stop"], 500, req["r"], Q["bid"], Q["ask"], entry=req["entry"],
              entry_offset=req["entry_offset"], size_mode=req["size_mode"], qty=req["qty"], target=bool(req["targets"]))
     assert p.ok and p.limit == Decimal("338.85") and p.target == Decimal("344.55")
     with pytest.raises(ValueError, match="stop box"):
@@ -123,6 +126,7 @@ def _client(monkeypatch):
         def set_setting(self, k, v): self.d[k] = v
         def get_ticket(self, tid): return None
     monkeypatch.setattr(appmod.trader, "store", Mem())
+    monkeypatch.setattr(appmod.trader, "account_value", lambda: 100000.0)      # percent-of-account risk base
     monkeypatch.setattr(appmod.trader, "quote", lambda sym, max_age=1.0: {**Q, "symbol": sym, "name": "Bravo Inc"})
     return appmod, TestClient(appmod.app, base_url="http://127.0.0.1:8770"), {"X-Companion": "1", "Origin": "http://127.0.0.1:8770"}
 
@@ -133,7 +137,7 @@ def test_pad_endpoints_save_validate_and_plan(monkeypatch):
     first = c.get("/api/pad/layout").json()
     assert {k: v for k, v in first.items() if k != "rev"} == starter() and len(first["rev"]) == 12
     rev = appmod.UI["prefs_rev"]
-    mine = {"cols": 4, "buttons": [{"id": "e1", "label": "Buy 20c", "kind": "entry", "side": "LONG", "size": 500, "price": "ask",
+    mine = {"cols": 4, "buttons": [{"id": "e1", "label": "Buy 20c", "kind": "entry", "side": "LONG", "size": 0.5, "price": "ask",
                                     "offset": 0.05, "stop_mode": "cents", "stop_cents": 0.2, "target_r": 2, "junk": 1},
                                    {"id": "p1", "label": "Half", "kind": "position", "action": "partial", "pct": 50, "price": "bid", "offset": -0.02}]}
     r = c.post("/api/pad/layout", json=mine, headers=h)
@@ -182,7 +186,8 @@ def test_pad_window_kind_is_accepted(monkeypatch):
 def _pad_body(plan_d, req, ticket_id="pad-ticket-0001"):
     """The body pad.js builds from the plan it showed (submitBody in pad.js)."""
     return {"ticket_id": ticket_id, "symbol": plan_d["symbol"], "side": plan_d["side"], "stop": plan_d["stop"],
-            "risk": plan_d["risk"], "r": plan_d["r_multiple"], "entry": plan_d["entry"], "target_price": None, "t1_price": None,
+            "risk": plan_d["risk"], "risk_pct": req.get("risk_pct", 0), "r": plan_d["r_multiple"], "entry": plan_d["entry"],
+            "target_price": None, "t1_price": None,
             "size_mode": plan_d["size_mode"], "qty": plan_d["qty"] if plan_d["size_mode"] == "qty" else None,
             "targets": req["targets"], "limit_price": None, "entry_offset": plan_d["entry_offset"] or 0, "confirm_no_stop": False,
             "expected_limit": plan_d["limit"], "expected_qty": plan_d["qty"],
@@ -198,6 +203,7 @@ def trader(tmp_path, monkeypatch):
     from tests.test_trading import FakeClient
     t = trading.Trader(Store(tmp_path / "t.db"))
     t._client, t._hash = FakeClient(), "H" * 64
+    monkeypatch.setattr(t, "account_value", lambda: 100000.0)      # percent-of-account risk base
     monkeypatch.setattr(trading, "market_open", lambda now=None: True)
     monkeypatch.setattr(t, "quote", lambda sym, max_age=1.0: dict(Q))
     t.arm(True)
@@ -205,7 +211,7 @@ def trader(tmp_path, monkeypatch):
 
 
 def test_a_pad_press_places_exactly_the_plan_and_keeps_every_gate(trader, monkeypatch):
-    b = _entry(size=50, stop_mode="cents", stop_cents=0.20)                 # Buy $50 risk at ask +0.05, 20c stop, 2R
+    b = _entry(size=0.05, stop_mode="cents", stop_cents=0.20)                 # Buy $50 risk at ask +0.05, 20c stop, 2R
     req = entry_request(b, "BRVO", "", Q)
     plan_d = trader.make_plan(req, q=dict(Q)).as_dict()
     assert plan_d["ok"] and plan_d["limit"] == "338.85" and plan_d["stop"] == "338.65" and plan_d["qty"] == 250
@@ -223,7 +229,7 @@ def test_a_pad_press_places_exactly_the_plan_and_keeps_every_gate(trader, monkey
 
 
 def test_a_pad_press_is_refused_when_disarmed_or_the_price_moved(trader, monkeypatch):
-    b = _entry(size=50, stop_mode="cents", stop_cents=0.20)
+    b = _entry(size=0.05, stop_mode="cents", stop_cents=0.20)
     req = entry_request(b, "BRVO", "", Q)
     plan_d = trader.make_plan(req, q=dict(Q)).as_dict()
     monkeypatch.setattr(trader, "quote", lambda sym, max_age=1.0: {**Q, "bid": 339.20, "ask": 339.30})
@@ -290,7 +296,7 @@ def test_button_keys_and_no_stop_rules():
         clean_layout({"buttons": two})
     ns = _entry(size_mode="qty", size=200, stop_mode="none", target_r=0, price="bidplus", offset=0)
     assert ns["stop_type"] == "none" and ns["stop_mode"] == "none"
-    for bad, word in ((dict(size_mode="risk", size=500, stop_mode="none", target_r=0), "shares"),
+    for bad, word in ((dict(size_mode="risk", size=0.5, stop_mode="none", target_r=0), "shares"),
                       (dict(size_mode="qty", size=200, stop_mode="none", target_r=2), "target"),
                       (dict(stop_type="none"), "stop type"), (dict(price="bidplus", offset=0.05), "offset")):
         with pytest.raises(ValueError, match=word):
@@ -340,9 +346,9 @@ def test_partial_at_bid_plus_without_a_usable_quote_is_refused_not_sent_at_marke
 
 def test_the_server_checks_a_pad_submission_against_the_saved_button(monkeypatch):
     appmod, c, h = _client(monkeypatch)
-    mine = {"cols": 3, "buttons": [{"id": "e1", "label": "Buy", "kind": "entry", "side": "LONG", "size": 50, "price": "ask",
+    mine = {"cols": 3, "buttons": [{"id": "e1", "label": "Buy", "kind": "entry", "side": "LONG", "size": 0.05, "price": "ask",
                                     "offset": 0.05, "stop_mode": "cents", "stop_cents": 0.2, "target_r": 2, "key": "F1"},
-                                   {"id": "e2", "label": "Buy box", "kind": "entry", "side": "LONG", "size": 50, "price": "mid", "stop_mode": "box", "target_r": 0}]}
+                                   {"id": "e2", "label": "Buy box", "kind": "entry", "side": "LONG", "size": 0.05, "price": "mid", "stop_mode": "box", "target_r": 0}]}
     rev = c.post("/api/pad/layout", json=mine, headers=h).json()["rev"]
     r = c.post("/api/pad/plan", json={"button_id": "e1", "symbol": "BRVO", "stop": "", "rev": rev}, headers=h).json()
     body = {**_pad_body(r["plan"], r["req"], "pad-ticket-srv1"), "pad": {"rev": rev, "button_id": "e1", "stop_box": ""}}
@@ -353,7 +359,7 @@ def test_the_server_checks_a_pad_submission_against_the_saved_button(monkeypatch
     send = lambda b: c.post("/api/ticket/submit", json=b, headers=h).json()
     for change, word in (({"pad": {"rev": "000000000000", "button_id": "e1"}}, "layout changed"),
                          ({"pad": {"rev": rev, "button_id": "gone"}}, "no longer"), ({"pad": "x"}, "pad data"),
-                         ({"risk": 5000}, "not what the saved pad button"), ({"side": "SHORT"}, "not what"),
+                         ({"risk_pct": 5000}, "not what the saved pad button"), ({"side": "SHORT"}, "not what"),
                          ({"entry": "market"}, "not what"), ({"entry_offset": 0.5}, "not what"),
                          ({"stop_type": "none"}, "not what"), ({"targets": 0}, "not what"), ({"r": 9}, "not what"),
                          ({"limit_price": "1.00"}, "not what"), ({"size_mode": "qty", "qty": 5000}, "not what")):
@@ -440,11 +446,11 @@ def test_partial_button_by_share_count():
 
 def test_two_target_entry_button_sends_half_at_the_first_target(trader):
     from companion.pad.presets import submit_mismatch
-    b = _entry(size=50, stop_mode="cents", stop_cents=0.20, target_r=2, target1_r=1)
+    b = _entry(size=0.05, stop_mode="cents", stop_cents=0.20, target_r=2, target1_r=1)
     for bad in ({"target1_r": 2}, {"target1_r": 3}, {"target_r": 0, "target1_r": 1},
                 {"size_mode": "qty", "size": 100, "stop_mode": "none", "target_r": 0, "target1_r": 1}):
         with pytest.raises(ValueError):
-            _entry(**{"size": 50, "stop_mode": "cents", "stop_cents": 0.20, "target_r": 2, **bad})
+            _entry(**{"size": 0.05, "stop_mode": "cents", "stop_cents": 0.20, "target_r": 2, **bad})
     req = entry_request(b, "BRVO", "", Q)
     assert req["split"] == 0.5 and req["t1_r"] == 1 and req["targets"] == 1
     p = trader.make_plan(req, q=dict(Q)).as_dict()
@@ -453,8 +459,8 @@ def test_two_target_entry_button_sends_half_at_the_first_target(trader):
     assert submit_mismatch(b, body, "") is None
     for change in ({"split": 0}, {"split": 0.6}, {"t1_r": 1.5}, {"t1_price": "339.00"}):
         assert submit_mismatch(b, {**body, **change}, ""), change
-    assert submit_mismatch(_entry(size=50, stop_mode="cents", stop_cents=0.20), body, "")      # a one-target button
-    one = _entry(size=50, stop_mode="cents", stop_cents=0.20)
+    assert submit_mismatch(_entry(size=0.05, stop_mode="cents", stop_cents=0.20), body, "")      # a one-target button
+    one = _entry(size=0.05, stop_mode="cents", stop_cents=0.20)
     req1 = entry_request(one, "BRVO", "", Q); p1 = trader.make_plan(req1, q=dict(Q)).as_dict()
     assert submit_mismatch(one, _pad_body(p1, req1), "") is None
     assert submit_mismatch(one, {**_pad_body(p1, req1), "t1_price": "339.00"}, "")              # never a first-target price
@@ -483,7 +489,7 @@ def test_add_buttons_and_hidden_buttons():
 
 def test_a_hidden_pad_button_cannot_plan_or_send(monkeypatch):
     appmod, c, h = _client(monkeypatch)
-    lay = {"cols": 3, "buttons": [{"id": "e1", "label": "Buy", "kind": "entry", "side": "LONG", "size": 50, "price": "mid",
+    lay = {"cols": 3, "buttons": [{"id": "e1", "label": "Buy", "kind": "entry", "side": "LONG", "size": 0.05, "price": "mid",
                                    "stop_mode": "cents", "stop_cents": 0.2, "target_r": 2, "hidden": True}]}
     rev = c.post("/api/pad/layout", json=lay, headers=h).json()["rev"]
     r = c.post("/api/pad/plan", json={"button_id": "e1", "symbol": "BRVO", "stop": "", "rev": rev}, headers=h).json()

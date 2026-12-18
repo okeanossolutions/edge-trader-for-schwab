@@ -4,7 +4,8 @@ button. Pure, no I/O.
 A layout is {"version": 1, "cols": 2-6, "buttons": [...], "rows": [...]}. Every button has id, label, color, kind.
   rows (optional): the Matrix view's row names, [{"title", "sub"}] for the first, second... row of five shown
     entry buttons. Text only; an empty one means "named from its buttons".
-  kind "entry" (stocks): side, size_mode risk|qty, size, price mid|market|ask|bid|bidplus|askminus,
+  kind "entry" (stocks): side, size_mode risk|qty, size (risk: a percent of account value; qty: shares),
+    price mid|market|ask|bid|bidplus|askminus,
     offset (Ask / Bid only, dollars), stop_mode box|cents|none, stop_cents, stop_type fixed|autobe,
     target_r (0 = none), target1_r (0 = one target; else a first target for half the shares, below
     target_r, the extra share of an odd count on the second). stop_mode "none" is a button WITHOUT a stop: shares only, no target, and
@@ -24,7 +25,7 @@ from __future__ import annotations
 import re
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
-from ..bracket import ENTRY_OFFSET, EQUITY, INSIDE_MODES, _to_tick, fmt, price_offset, quote_limit
+from ..bracket import ENTRY_OFFSET, EQUITY, INSIDE_MODES, MAX_RISK_PCT, _to_tick, fmt, price_offset, quote_limit
 
 VERSION = 1
 MAX_BUTTONS = 64
@@ -99,7 +100,9 @@ def clean_button(raw) -> dict:
         out["side"] = _pick(raw.get("side"), f"{what} side", ("LONG", "SHORT"))
         out["size_mode"] = _pick(raw.get("size_mode", "risk"), f"{what} size", ("risk", "qty"))
         if out["size_mode"] == "risk":
-            out["size"] = _num(raw.get("size"), f"{what} risk $", 1, 100000, cents=True)
+            # A percent of account value, not dollars (e.g. 0.5 = 0.5%). An old dollar button (size 100)
+            # fails here against MAX_RISK_PCT rather than silently risking 100% of the account.
+            out["size"] = _num(raw.get("size"), f"{what} risk %", 0.01, MAX_RISK_PCT)
         else:
             out["size"] = _num(raw.get("size"), f"{what} shares", 1, 10000)
             if out["size"] != int(out["size"]):
@@ -208,14 +211,14 @@ def clean_layout(raw) -> dict:
 def starter() -> dict:
     """The layout a new install starts with (every value is the user's to change)."""
     e = lambda i, label, side, color, **kw: {"id": i, "label": label, "color": color, "kind": "entry", "side": side,
-                                             "size_mode": "risk", "size": 100, "price": "ask" if side == "LONG" else "bid",
+                                             "size_mode": "risk", "size": 0.5, "price": "ask" if side == "LONG" else "bid",
                                              "offset": 0.05 if side == "LONG" else -0.05, "stop_mode": "box",
                                              "stop_type": "fixed", "target_r": 2, **kw}
     p = lambda i, label, color, **kw: {"id": i, "label": label, "color": color, "kind": "position", **kw}
     return clean_layout({"version": VERSION, "cols": 3, "buttons": [
-        e("b1", "Buy $100 risk", "LONG", "green"),
-        e("b2", "Buy $100 20c stop", "LONG", "green", stop_mode="cents", stop_cents=0.20),
-        e("b3", "Short $100 risk", "SHORT", "red"),
+        e("b1", "Buy 0.5% risk", "LONG", "green"),
+        e("b2", "Buy 0.5% 20c stop", "LONG", "green", stop_mode="cents", stop_cents=0.20),
+        e("b3", "Short 0.5% risk", "SHORT", "red"),
         p("p1", "Sell 25%", "blue", action="partial", pct=25, price="mid"),
         p("p2", "Sell 50%", "blue", action="partial", pct=50, price="mid"),
         p("p3", "Stop to B/E", "amber", action="be"),
@@ -272,7 +275,7 @@ def entry_request(button: dict, symbol, stop_box, quote: dict) -> dict:
         stop = fmt(stop_d)
     by_risk = button["size_mode"] == "risk"
     return {"symbol": sym, "side": button["side"], "stop": stop,
-            "risk": button["size"] if by_risk else 0, "size_mode": button["size_mode"],
+            "risk": 0, "risk_pct": button["size"] if by_risk else 0, "size_mode": button["size_mode"],
             "qty": None if by_risk else button["size"],
             "r": button["target_r"] or 0, "targets": 1 if button["target_r"] else 0,
             "target_price": None, "t1_price": None,
@@ -286,7 +289,7 @@ def preset_fields(button: dict) -> dict:
     """What an entry button fixes in a ticket request, whatever the symbol and the quote."""
     by_risk = button["size_mode"] == "risk"
     return {"side": button["side"], "size_mode": button["size_mode"],
-            "risk": float(button["size"]) if by_risk else 0.0, "qty": None if by_risk else int(button["size"]),
+            "risk_pct": float(button["size"]) if by_risk else 0.0, "qty": None if by_risk else int(button["size"]),
             "entry": button["price"],
             "entry_offset": float(button["offset"]) if button["price"] in ("ask", "bid") else 0.0,
             "stop_type": button["stop_type"], "targets": 1 if button["target_r"] else 0,
@@ -334,7 +337,7 @@ def submit_mismatch(button: dict, body: dict, stop_box) -> str | None:
             and body.get("t1_price") in (None, "")
             and (not want["split"] or num(body.get("t1_r")) == want["t1_r"]))
     if same and want["size_mode"] == "risk":
-        same = num(body.get("risk")) == want["risk"]
+        same = num(body.get("risk_pct")) == want["risk_pct"]
     elif same:
         same = num(body.get("qty")) == want["qty"] and num(body.get("expected_qty")) == want["qty"]
     if same and want["targets"]:

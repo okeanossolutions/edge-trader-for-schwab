@@ -34,6 +34,11 @@ MAX_PRICE_OFFSET = Decimal("1.00")   # Ask / Bid +/- at most a dollar, in whole 
 # SPY / QQQ / IWM in $0.01 at every price, every other class in $0.05 under $3 and $0.10 from $3.
 # When the penny flag is unknown an option gets the nickel grid: its prices are valid on every grid.
 EQUITY = "EQUITY"
+# Risk is entered as a percent of account liquidation value, not dollars. This caps a single
+# entry's risk so a fat-fingered or stale layout (e.g. an old "$100" button read as 100%) fails
+# loudly instead of sizing a huge position. Trader.make_plan turns the percent into the dollar
+# risk bracket.plan sizes from, using the account value from the poller's snapshot.
+MAX_RISK_PCT = 25.0
 OPT_PENNY = "OPT_PENNY"
 OPT_PENNY_ALL = "OPT_PENNY_ALL"
 OPT_NICKEL = "OPT_NICKEL"

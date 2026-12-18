@@ -78,7 +78,7 @@ Keys live in `.env` on your machine, which is never committed. Do not share or c
   and target, protection (FULL, PARTIAL, NO STOP SEEN) and P&L at the stop; working orders including
   brackets and GTC orders; closed trades and realized P&L from your fills; a health light (LIVE,
   STALE, DISCONNECTED) that disables every order button when data is not current.
-- **New trade:** symbol, side, stop, risk in dollars (four buttons you set yourself), entry at the mid,
+- **New trade:** symbol, side, stop, risk as a percent of account value (four buttons you set yourself), entry at the mid,
   market, ask, bid or your own limit price (Lmt), one or two targets by R or by price, and a fixed stop, a trailing stop, or "Auto
   B/E 1R": a fixed stop that the app moves to break-even once when the mark reaches +1R of your fill
   (it checks every 3 seconds and only while the app is running; it never loosens a stop). One click
@@ -146,10 +146,10 @@ Keys live in `.env` on your machine, which is never committed. Do not share or c
   add, the limit rests 3 seconds like Mid does and what is left then goes at market.
 - **Quick entry pad (new in 1.8.0):** a third always-on-top window (Pad, top right) with your own buttons and
   your own shortcut keys. You type only the symbol and, if you want one, the stop price. The pad shows the bid,
-  ask, last and spread, your open P&L in dollars and R, today's realized P&L, and a chip for every open trade:
+  ask, last and spread, your open P&L as a percent of account value and R, today's realized P&L, and a chip for every open trade:
   click a chip to pick the trade the position buttons act on.
-  - An **entry button** is one sentence you build from menus, for example "Buy, risk $500, at Mid, stop: pad
-    box, target 2R, key F1": buy or short, size by risk in dollars or by shares, price (Mid, Mkt, Bid, Ask, Bid+,
+  - An **entry button** is one sentence you build from menus, for example "Buy, risk 0.5%, at Mid, stop: pad
+    box, target 2R, key F1": buy or short, size by risk as a percent of account value or by shares, price (Mid, Mkt, Bid, Ask, Bid+,
     Ask-, or Ask / Bid with an offset), stop (the pad's stop box, a fixed distance, or none), Fixed or Auto B/E,
     and one target in R, or two (half the shares at the first, the rest at the second). Stocks only.
   - A **position button** takes a partial (a percent or a share count) at its own price, adds shares (an entry:

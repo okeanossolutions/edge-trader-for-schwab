@@ -33,10 +33,21 @@ class FakeClient:
         return r
 
 
+# Risk is a percent of account value; the fake account is $100,000, so a percent and a dollar risk
+# line up simply (0.5% = $500). The poller stub is the only source make_plan reads the value from.
+ACCT_VALUE = 100000.0
+
+
+class FakePoller:
+    def snapshot(self):
+        return {"balances": {"liquidationValue": ACCT_VALUE}}
+
+
 @pytest.fixture
 def trader(tmp_path, monkeypatch):
     t = Trader(Store(tmp_path / "t.db"))
     t._client, t._hash = FakeClient(), "H" * 64
+    t.poller = FakePoller()
     monkeypatch.setattr(trading, "market_open", lambda now=None: True)
     monkeypatch.setattr(t, "quote", lambda sym, max_age=1.0: {"bid": 338.70, "ask": 338.77})
     t.arm(True)
@@ -47,7 +58,31 @@ def req(**kw):
     base = {"ticket_id": "ticket-0001", "symbol": "BRVO", "side": "LONG", "stop": "336.00",
             "risk": 500, "r": 2, "expected_limit": "338.94", "expected_qty": 170,
             "expected_target": "344.82"}
-    return {**base, **kw}
+    m = {**base, **kw}
+    # A dollar `risk` in a test becomes the percent of the $100k account that sizes the same way.
+    if "risk_pct" not in m and (m.get("size_mode") or "risk") == "risk":
+        m["risk_pct"] = round(m["risk"] / ACCT_VALUE * 100, 6)
+    return m
+
+
+def test_risk_percent_sizes_from_account_value(trader):
+    # 0.5% of the $100k account is $500 of risk; at $2.94 a share that is 170 shares.
+    p = trader.make_plan(req(risk_pct=0.5), q={"bid": 338.70, "ask": 338.77})
+    assert p.ok and p.qty == 170
+    assert float(p.per_share * p.qty) == pytest.approx(500, abs=3)
+    # Twice the percent, twice the size.
+    assert trader.make_plan(req(risk_pct=1.0), q={"bid": 338.70, "ask": 338.77}).qty == 340
+
+
+def test_risk_percent_needs_an_account_value(trader, monkeypatch):
+    monkeypatch.setattr(trader, "account_value", lambda: None)
+    p = trader.make_plan(req(), q={"bid": 338.70, "ask": 338.77})
+    assert not p.ok and any("account value" in e for e in p.errors)
+
+
+def test_risk_percent_out_of_range_is_refused(trader):
+    p = trader.make_plan(req(risk_pct=50), q={"bid": 338.70, "ask": 338.77})
+    assert not p.ok and any("percent of the account" in e for e in p.errors)
 
 
 def test_places_exactly_the_displayed_bracket(trader):
@@ -1509,7 +1544,10 @@ def _opt_ticket_quote(trader, monkeypatch, bid=0.77, ask=0.79, **extra):
 def opt_req(**kw):
     base = {"ticket_id": "opt-ticket-01", "symbol": CALL, "side": "LONG", "stop": "0.50", "risk": 375, "r": 2,
             "entry": "mid", "expected_limit": "0.78", "expected_qty": 13, "expected_target": "1.34"}
-    return {**base, **kw}
+    m = {**base, **kw}
+    if "risk_pct" not in m and (m.get("size_mode") or "risk") == "risk":
+        m["risk_pct"] = round(m["risk"] / ACCT_VALUE * 100, 6)
+    return m
 
 
 def test_option_ticket_sends_a_buy_to_open_bracket(trader, monkeypatch):
@@ -1838,7 +1876,8 @@ def test_reconcile_matches_the_new_order_shapes():
 
 
 def test_typed_limit_does_not_follow_the_quote(trader, monkeypatch):
-    req = {"ticket_id": "lmt-ticket-01", "symbol": "BRVO", "side": "LONG", "stop": "336.00", "risk": 500, "r": 2,
+    req = {"ticket_id": "lmt-ticket-01", "symbol": "BRVO", "side": "LONG", "stop": "336.00", "risk": 500,
+           "risk_pct": 0.5, "r": 2,
            "entry": "limit", "limit_price": "338.00", "expected_limit": "338.00", "expected_qty": 250,
            "expected_target": "342.00"}
     _quote(monkeypatch, trader, 339.40, 339.50)          # the market moved up: your limit stays your limit
@@ -2470,7 +2509,7 @@ def test_add_offset_prices_the_add_and_a_bad_one_is_refused(trader, monkeypatch)
 
 def test_ticket_plan_carries_the_offset(trader):
     q = {"bid": 338.70, "ask": 338.80}
-    req = {"symbol": "BRVO", "side": "LONG", "stop": "336.00", "risk": 500, "r": 2, "entry": "ask", "entry_offset": "0.05"}
+    req = {"symbol": "BRVO", "side": "LONG", "stop": "336.00", "risk": 500, "risk_pct": 0.5, "r": 2, "entry": "ask", "entry_offset": "0.05"}
     p = trader.make_plan(req, q=q)
     assert p.ok and p.limit == Decimal("338.85")
     assert trader.make_plan({**req, "entry_offset": "0.005"}, q=q).ok is False

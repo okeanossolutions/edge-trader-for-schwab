@@ -8,7 +8,7 @@
 //     data-pick so it only acts on a trade the user picked himself.
 //   Keys: a button may have a shortcut. A key does exactly what a click on that button does. Keys work
 //     only in this window, while it has the focus and nothing is being typed.
-// Uses the page's globals: $, esc, post, money, px, qty, render, lastState, HEALTH, VIEW, SEL, POS_MSG,
+// Uses the page's globals: $, esc, post, acctPct, ACCT, px, qty, render, lastState, HEALTH, VIEW, SEL, POS_MSG,
 // actionBtn, pickStrict, select, offTxt, tick.
 (function () {
   const anchor = document.querySelector('header [data-open="manage"]');
@@ -223,7 +223,7 @@
               b.target_r ? (b.target1_r ? `${b.target1_r}R + ${b.target_r}R` : b.target_r + "R") : null].filter(Boolean).join(" · ");
     return {add: `at ${INSIDE.includes(b.price) ? "Bid+/Ask-" : priceTxt(b)} · keep ${b.keep === "risk" ? "$ risk" : "stop"}`, partial: `at ${priceTxt(b)}`, be: "break-even", target: `${b.r}R`, trail: `${b.r}R`, cancel: "all orders", close: "market"}[b.action];
   }
-  const autoLabel = b => b.kind === "entry" ? `${b.side === "LONG" ? "Buy" : "Short"} ${b.size_mode === "risk" ? "$" + b.size : b.size}${b.target1_r ? " 2T" : ""}`
+  const autoLabel = b => b.kind === "entry" ? `${b.side === "LONG" ? "Buy" : "Short"} ${b.size_mode === "risk" ? b.size + "%" : b.size}${b.target1_r ? " 2T" : ""}`
     : {add: `Add ${b.shares}`, partial: `Partial ${partTxt(b)}`, be: "Stop to B/E", target: `Target ${b.r}R`, trail: `Trail ${b.r}R`, cancel: "Cancel orders", close: "Close"}[b.action];
   // The key sits on the summary line, right side, so a long one (Ctrl+Shift+1) never covers the name.
   // On a tile the key is short (^ Ctrl, ⇧ Shift, Alt): "^⇧1" instead of "Ctrl+Shift+1"; the full name is its tooltip.
@@ -265,10 +265,10 @@
     let left = sym ? `<span class="m">No open position in ${esc(sym)}</span>` : `<span class="m">Type a symbol, or click a trade</span>`;
     if (p) {
       const lr = p.r && p.r.live_r != null ? `<span class="mono ${cls(p.r.live_r)}">${p.r.live_r > 0 ? "+" : ""}${Number(p.r.live_r).toFixed(2)}R</span>` : `<span class="m">no R</span>`;
-      left = `<span class="m">${p.side === "LONG" ? "Long" : "Short"} ${qty(p.qty)} @ ${px(p.avg_price)}</span><span class="m">open</span><b class="${cls(p.open_pnl)}">${money(p.open_pnl)}</b>${lr}`;
+      left = `<span class="m">${p.side === "LONG" ? "Long" : "Short"} ${qty(p.qty)} @ ${px(p.avg_price)}</span><span class="m">open</span><b class="${cls(p.open_pnl)}">${acctPct(p.open_pnl)}</b>${lr}`;
     }
     const rz = st?.summary?.realized;
-    const day = rz ? `<span class="pd-day"><span class="m">Realized today</span><span class="mono ${cls(rz.net)}">${money(rz.net)}</span>${rz.complete === false ? `<span class="m" title="Some closes are estimated or not resolved yet">(incomplete)</span>` : ""}</span>` : "";
+    const day = rz ? `<span class="pd-day"><span class="m">Realized today</span><span class="mono ${cls(rz.net)}">${acctPct(rz.net)}</span>${rz.complete === false ? `<span class="m" title="Some closes are estimated or not resolved yet">(incomplete)</span>` : ""}</span>` : "";
     const html = `${left}<span class="pd-sp"></span>${day}`;
     const box = $("pad-pl"); if (box.innerHTML !== html) box.innerHTML = html;
   }
@@ -277,7 +277,7 @@
     const html = rows.map(p => {
       const on = !P.boxOff && pickStrict(p.symbol), auto = !on && SEL === p.symbol;
       return `<button type="button" class="pd-p${on ? " on" : auto ? " auto" : ""}" data-padpick="${esc(p.symbol)}" title="${on ? "Position buttons and keys act on this trade" : "Click to pick this trade for the position buttons"}">`
-        + `<b>${esc(p.display)}</b>${p.side === "SHORT" ? "short " : ""}<span class="${p.open_pnl >= 0 ? "g" : "r"}">${money(p.open_pnl)}</span></button>`;
+        + `<b>${esc(p.display)}</b>${p.side === "SHORT" ? "short " : ""}<span class="${p.open_pnl >= 0 ? "g" : "r"}">${acctPct(p.open_pnl)}</span></button>`;
     }).join("");
     const box = $("pad-pos"); if (P.html.pos !== html) { box.innerHTML = html; P.html.pos = html; }
   }
@@ -349,13 +349,13 @@
   function paintCard(pos) {
     const cls = v => v > 0 ? "g" : v < 0 ? "r" : "m";
     const rz = lastState?.summary?.realized;
-    const day = rz ? `<span class="m">Today${rz.complete === false ? " (incomplete)" : ""}</span> <b class="${cls(rz.net)}">${money(rz.net)}</b>` : "";
+    const day = rz ? `<span class="m">Today${rz.complete === false ? " (incomplete)" : ""}</span> <b class="${cls(rz.net)}">${acctPct(rz.net)}</b>` : "";
     let l1 = `<span class="m">No trade picked</span>`, l2 = `<span class="m">Tap a trade, or type its symbol</span>`;
     if (pos) {
       const t = (pos.targets_all || []).map(x => px(x.price)).join(", ");
       const lr = pos.r && pos.r.live_r != null ? `<b class="${cls(pos.r.live_r)}">${pos.r.live_r > 0 ? "+" : ""}${Number(pos.r.live_r).toFixed(2)}R</b>` : `<span class="m">no R</span>`;
       l1 = `<span><b>${esc(pos.display)}</b> <span class="m">${pos.side === "LONG" ? "long" : "short"} ${qty(pos.qty)} at ${px(pos.avg_price)}</span></span>`
-        + `<span class="pnl"><b class="${cls(pos.open_pnl)}">${money(pos.open_pnl)}</b> ${lr}</span>`;
+        + `<span class="pnl"><b class="${cls(pos.open_pnl)}">${acctPct(pos.open_pnl)}</b> ${lr}</span>`;
       l2 = `<span><span class="m">Stop</span> <b class="${pos.trail || pos.stop_price != null ? "" : "r"}">${pos.trail ? "trailing" : pos.stop_price != null ? px(pos.stop_price) : "NONE"}</b>`
         + ` <span class="m">Target</span> <b>${t || "none"}</b></span>`;
     } else l1 += `<span></span>`;
@@ -375,7 +375,7 @@
         const long = b.side === "LONG", entry = long ? q.ask : q.bid;
         const dist = b.stop_mode === "cents" ? b.stop_cents : stop > 0 ? (long ? entry - stop : stop - entry) : null;
         if (dist != null && dist <= 0) { wrong = true; est = long ? "stop above price" : "stop below price"; }
-        else if (dist != null) { const n = Math.floor(b.size / dist); est = n >= 1 ? `≈ ${n.toLocaleString("en-US")} sh` : "under 1 share"; }
+        else if (dist != null && ACCT) { const n = Math.floor(ACCT * b.size / 100 / dist); est = n >= 1 ? `≈ ${n.toLocaleString("en-US")} sh` : "under 1 share"; }
       }
       if ((el.dataset.est || "") !== est) { if (est) el.dataset.est = est; else delete el.dataset.est; }
       el.classList.toggle("wrong", wrong);
@@ -468,7 +468,7 @@
       + `<div><span>Stop${b.stop_type === "autobe" ? " A-B/E" : ""}</span><b class="r">${p.has_stop ? esc(p.stop) : "NONE"}</b></div>`
       + (p.qty1 ? `<div><span>T1 ${b.target1_r}R · ${qty(p.qty1)}</span><b class="g">${esc(p.target1)}</b></div><div><span>T2 ${b.target_r}R · ${qty(p.qty - p.qty1)}</span><b class="g">${esc(p.target)}</b></div>`
         : `<div><span>Target${p.has_target ? " " + b.target_r + "R" : ""}</span><b class="g">${p.has_target ? esc(p.target) : "-"}</b></div>`)
-      + `<div><span>Risk${p.market && p.has_stop ? " est." : ""}</span><b>${p.has_stop ? money(p.planned_risk, false) : "undefined"}</b></div></div>`;
+      + `<div><span>Risk${p.market && p.has_stop ? " est." : ""}</span><b>${p.has_stop ? acctPct(p.planned_risk, false) : "undefined"}</b></div></div>`;
   }
   function paintPreview() {
     const box = $("pad-prev"), i = P.unknown || P.pending;
@@ -540,7 +540,7 @@
   }
   function submitBody(i) {
     const p = i.plan, q = i.req;
-    return {ticket_id: i.ticketId, symbol: p.symbol, side: p.side, stop: p.has_stop ? p.stop : "", risk: p.risk, r: p.r_multiple, entry: p.entry,
+    return {ticket_id: i.ticketId, symbol: p.symbol, side: p.side, stop: p.has_stop ? p.stop : "", risk: p.risk, risk_pct: q.risk_pct, r: p.r_multiple, entry: p.entry,
             target_price: null, t1_price: null, size_mode: p.size_mode, qty: p.size_mode === "qty" ? p.qty : null, targets: q.targets,
             limit_price: null, entry_offset: p.entry_offset || 0, confirm_no_stop: !p.has_stop,
             expected_limit: p.limit, expected_qty: p.qty, expected_target: p.has_target ? p.target : null,
@@ -760,7 +760,7 @@
   function sentence(b) {
     if (b.kind === "entry") {
       const ns = b.stop_mode === "none";
-      return tok(b, "side", b.side === "LONG" ? "Buy" : "Short") + tok(b, "size", b.size_mode === "risk" ? `risk $${b.size}` : `${b.size} shares`) + w("at")
+      return tok(b, "side", b.side === "LONG" ? "Buy" : "Short") + tok(b, "size", b.size_mode === "risk" ? `risk ${b.size}%` : `${b.size} shares`) + w("at")
         + tok(b, "price", priceTxt(b)) + w("stop") + tok(b, "stop", ns ? "NO STOP" : b.stop_mode === "box" ? "pad box" : cents(b.stop_cents), ns ? "red" : "")
         + (ns ? "" : tok(b, "stype", b.stop_type === "autobe" ? "Auto B/E 1R" : "Fixed") + w("target") + tok(b, "target", b.target_r ? b.target_r + "R" : "none")
           + (b.target_r ? w("first") + tok(b, "t1", b.target1_r ? `${b.target1_r}R for half` : "none") : ""))
@@ -778,8 +778,8 @@
     const prices = ["mid", "market", "bid", "ask", "bidplus", "askminus"].map(v => opt("price", v, PRICE[v], b.price)).join("");
     const priceHelp = `${b.price === "ask" || b.price === "bid" ? `<span class="pd-w">offset $</span>${numIn("offset", b.offset || "", "0.05")}` : ""}<em>Bid+ and Ask- step a quarter of the spread inside the quote (never past the mid). An offset on Ask or Bid is in dollars, like 0.05 or -0.02.</em>`;
     if (f === "side") return opt("side", "LONG", "Buy", b.side) + opt("side", "SHORT", "Short", b.side);
-    if (f === "size") return opt("size_mode", "risk", "Risk $", b.size_mode) + opt("size_mode", "qty", "Shares", b.size_mode) + numIn("size", b.size)
-      + `<em>Risk $ sizes the shares from the stop. Shares is a fixed share count.</em>`;
+    if (f === "size") return opt("size_mode", "risk", "Risk %", b.size_mode) + opt("size_mode", "qty", "Shares", b.size_mode) + numIn("size", b.size)
+      + `<em>Risk % sizes the shares from the stop and a percent of account value. Shares is a fixed share count.</em>`;
     if (f === "price") return prices + priceHelp;
     if (f === "stop") return opt("stop_mode", "box", "Pad stop box", b.stop_mode) + opt("stop_mode", "cents", "Distance $", b.stop_mode)
       + opt("stop_mode", "none", "NO STOP", b.stop_mode, "red") + (b.stop_mode === "cents" ? numIn("stop_cents", b.stop_cents, "0.25") : "")
@@ -845,7 +845,7 @@
       if (f === "stop_mode" && v !== "none" && b.stop_type === "none") b.stop_type = "fixed";
       if (f === "stop_mode" && v === "cents" && !(b.stop_cents > 0)) b.stop_cents = 0.25;
       if (f === "size_mode" && v === "risk" && b.stop_mode === "none") { b.stop_mode = "box"; b.stop_type = "fixed"; }
-      if (f === "size_mode" && was !== v) b.size = 100;
+      if (f === "size_mode" && was !== v) b.size = v === "risk" ? 0.5 : 100;   // risk is a percent (0.5%), shares a count
       if (f === "target1_r" && !Number.isFinite(v)) { b.target1_r = 0; v = 0; }
       if (f === "target_r" && !(b.target1_r < v)) b.target1_r = 0;
       if (f === "target1_r" && v && !(v < b.target_r)) { b.target1_r = 0; say("The first target must be below the second.", "warn"); }

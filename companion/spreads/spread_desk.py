@@ -305,7 +305,18 @@ class SpreadDesk:
         return self.t.spreads
 
     def plan(self, req: dict, fresh: bool = False) -> dict:
-        return make_plan(self.t.quote, req, fresh)
+        # Risk is a percent of account value; make_plan (pure) still sizes from dollars, so turn the
+        # percent into dollars here, where the trader (and its account value) is in reach. Submit always
+        # re-plans by quantity, so this only runs for the preview/plan the ticket shows.
+        risk_err = None
+        if str(req.get("size_mode") or "qty").lower() == "risk":
+            dollars, risk_err = self.t._risk_dollars(req)
+            req = {**req, "risk": dollars}
+        p = make_plan(self.t.quote, req, fresh)
+        if risk_err and not p.get("ok"):
+            # Show the real reason (percent or balance) instead of make_plan's generic "pick a Risk $ amount".
+            p["errors"] = [risk_err] + [e for e in p.get("errors", []) if "Risk $" not in e]
+        return p
 
     def _preview(self, client, order: dict) -> dict:
         refused, body = self.t._preview_answer(client, order)
