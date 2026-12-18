@@ -1230,7 +1230,7 @@ function renderFutures(st) {
   if (!net.length && !f.net && !f.gross) return "";
   const netTxt = net.length ? net.map(([s, q]) => `${esc(s)} ${q > 0 ? "+" : ""}${qty(q)}`).join(", ") : "flat";
   return `<div class="fut"><b>Futures</b><span>realized <span class="v ${cls(f.net)}">${acctPct(f.net)}</span></span>
-      <span class="mut">gross ${acctPct(f.gross)} · fees ${acctPct(f.fees)} · net contracts today ${netTxt}</span></div>
+      <span class="mut">gross ${acctPct(f.gross)} · fees ${money(f.fees)} · net contracts today ${netTxt}</span></div>
     <div class="note">${esc(st.futures.note)} The net contract count is today's fills only, not a confirmed position.</div>`;
 }
 // Closed trades expand ("+") to their executions; the open set survives the 1 s re-render.
@@ -1254,7 +1254,7 @@ function renderClosed(rows) {
       h += `<tr class="exec"><td></td><td class="mut num">${tETs(e.time)}</td>
         <td><span class="${buy ? "pos" : "neg"}">${buy ? "BUY" : "SELL"}</span> <span class="mut">${eff}</span></td>
         <td class="n">${qty(Math.abs(e.qty))}</td><td class="n">@ ${px(e.price)}</td><td></td>
-        <td class="n mut">${e.fees ? acctPct(e.fees) : ""}</td><td></td></tr>`;
+        <td class="n mut">${e.fees ? money(e.fees) : ""}</td><td></td></tr>`;
     }
   }
   return h + `</table>`;
@@ -1322,7 +1322,7 @@ function render(st) {
   $("k-trades").innerHTML = `${st.summary.trades_closed}`;
   $("k-trades-s").innerHTML = `<span class="pos">${st.summary.wins} W</span> · <span class="neg">${st.summary.losses} L</span>`
     + (st.summary.unknown ? ` · <span class="amb">${st.summary.unknown} unknown</span>` : "");
-  $("k-fees").textContent = acctPct(st.summary.fees_today);
+  $("k-fees").textContent = money(st.summary.fees_today);   // fees stay in dollars
   // The account value itself stays in dollars: it is the base the percentages are measured against.
   const b = st.balances || {};
   $("k-bal").textContent = b.liquidationValue ? `account value ${money(b.liquidationValue, false)}` : "";
